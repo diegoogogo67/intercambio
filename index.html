@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intercambio familia</title>
+<style>
+:root{--red:#c8372d;--green:#1f6f4a;--gold:#f4b942;--cream:#fff8ec;--ink:#2b1d1a}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
+background:radial-gradient(circle at 20% 10%,#2a8a5e 0,transparent 45%),radial-gradient(circle at 85% 90%,#e0564a 0,transparent 45%),#17402e;
+display:flex;justify-content:center;align-items:flex-start;padding:28px 16px;overflow-x:hidden}
+.snow{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.snow i{position:absolute;top:-20px;color:#fff;opacity:.7;font-style:normal;animation:fall linear infinite}
+@keyframes fall{to{transform:translateY(110vh) rotate(360deg)}}
+main{position:relative;width:100%;max-width:440px}
+h1{color:var(--cream);text-align:center;font-size:2rem;margin:0 0 4px;text-shadow:0 2px 8px rgba(0,0,0,.3)}
+.sub{color:#ffe9c2;text-align:center;margin:0 0 20px}
+.card{background:var(--cream);border-radius:20px;padding:22px;margin-bottom:16px;box-shadow:0 10px 30px rgba(0,0,0,.25);border:3px solid var(--gold)}
+label{display:block;font-weight:700;margin-bottom:8px}
+select,input{width:100%;font:inherit;padding:13px;border-radius:12px;border:2px solid #e6d3b3;background:#fff;color:var(--ink)}
+button{width:100%;font:inherit;font-weight:800;font-size:1.05rem;padding:14px;border:0;border-radius:12px;margin-top:12px;cursor:pointer;color:#fff;background:linear-gradient(135deg,var(--red),#e0564a);box-shadow:0 4px 0 #8f2119}
+button:active{transform:translateY(2px);box-shadow:0 2px 0 #8f2119}
+button:disabled{opacity:.5;cursor:default}
+.result{text-align:center}
+.result .who{font-size:2.2rem;font-weight:900;color:var(--red);margin:6px 0;animation:pop .5s}
+@keyframes pop{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+.note{color:#6f5b52;font-size:.9rem;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{padding:4px 10px;border-radius:999px;background:#f1e4cc;font-size:.82rem;color:#6f5b52}
+.chip.done{background:var(--green);color:#fff}
+.admin{text-align:center;margin-top:6px}
+.admin a{color:#ffe9c2;opacity:.55;font-size:.8rem;cursor:pointer;text-decoration:underline}
+#adminBox{margin-top:10px}
+#adminBox button{background:#555;box-shadow:0 4px 0 #333;font-size:.95rem}
+.msg{color:#ffe9c2;text-align:center}
+.err{color:#ffb4ab}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="snow" id="snow"></div>
+<main>
+<h1>Intercambio familia</h1>
+<p class="sub">Elige tu nombre y descubre a quién le regalas</p>
+<div id="status" class="msg">Conectando…</div>
+
+<div id="app" hidden>
+  <div class="card">
+    <label for="me">¿Quién eres?</label>
+    <select id="me"></select>
+    <button id="go" disabled>Ver a quién le regalo</button>
+  </div>
+  <div class="card result" id="res" hidden>
+    <p class="note">Tu persona secreta es</p>
+    <div class="who" id="who"></div>
+    <p class="note">Shhh 🤫 Si vuelves a entrar con tu nombre verás a la misma persona.</p>
+  </div>
+  <div class="card">
+    <p class="note" id="count"></p>
+    <div class="chips" id="chips"></div>
+  </div>
+  <div class="admin">
+    <a id="adminLink">Reiniciar sorteo (Admin)</a>
+    <div id="adminBox" hidden>
+      <input id="pin" type="password" inputmode="numeric" placeholder="PIN de admin">
+      <button id="reset">Reiniciar sorteo</button>
+    </div>
+  </div>
+</div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+/* ========== CONFIGURACIÓN: edita solo esta parte ========== */
+const NAMES = ["Lupita","Abue Fer","Salvador","Azucena","Diego","Alexis","Gael","Omar","Alan","Sandy","Fer","Ricardo"];
+const ADMIN_PIN = "1234";
+const firebaseConfig = {
+  apiKey: "AIzaSyBdQ0TfkUBx1yIb_DlIkAp3iErFJ_Iu8rE",
+  authDomain: "intercambio-307e8.firebaseapp.com",
+  databaseURL: "https://intercambio-307e8-default-rtdb.firebaseio.com",
+  projectId: "intercambio-307e8"
+};
+/* ========================================================== */
+
+const $ = id => document.getElementById(id);
+const me = $("me");
+let data = {};   // { p0: 3, p4: 1, ... }  quién (índice) -> a quién le regala (índice)
+
+// nieve decorativa
+for (let k = 0; k < 18; k++) {
+  const s = document.createElement("i");
+  s.textContent = "❄";
+  s.style.left = Math.random() * 100 + "%";
+  s.style.fontSize = 10 + Math.random() * 14 + "px";
+  s.style.animationDuration = 8 + Math.random() * 10 + "s";
+  s.style.animationDelay = -Math.random() * 12 + "s";
+  $("snow").appendChild(s);
+}
+
+me.innerHTML = '<option value="">Selecciona tu nombre…</option>';
+NAMES.forEach((n, i) => { const o = document.createElement("option"); o.value = i; o.textContent = n; me.appendChild(o); });
+try { const saved = localStorage.getItem("intercambio_yo"); if (saved !== null && NAMES[saved]) me.value = saved; } catch (e) {}
+
+function render() {
+  const done = NAMES.map((_, i) => data["p" + i] !== undefined);
+  $("count").textContent = done.filter(Boolean).length + " de " + NAMES.length + " personas ya vieron su nombre";
+  const c = $("chips"); c.textContent = "";
+  NAMES.forEach((n, i) => {
+    const s = document.createElement("span");
+    s.className = "chip" + (done[i] ? " done" : "");
+    s.textContent = (done[i] ? "✓ " : "") + n;
+    c.appendChild(s);
+  });
+  const i = me.value === "" ? null : Number(me.value);
+  const mine = i !== null ? data["p" + i] : undefined;
+  $("res").hidden = mine === undefined;
+  if (mine !== undefined) $("who").textContent = NAMES[mine];
+  $("go").disabled = i === null || mine !== undefined;
+  $("go").textContent = mine !== undefined ? "Ya viste tu nombre" : "Ver a quién le regalo";
+}
+
+// Elige un destinatario válido: no tú, no repetido, y sin dejar a la última persona atorada
+function choose(i, cur) {
+  const taken = new Set(Object.values(cur));
+  const givers = new Set(Object.keys(cur).map(k => Number(k.slice(1))));
+  let cand = NAMES.map((_, k) => k).filter(k => k !== i && !taken.has(k));
+  const left = NAMES.map((_, k) => k).filter(k => k !== i && !givers.has(k));
+  if (left.length === 1 && cand.includes(left[0])) cand = [left[0]];
+  return cand.length ? cand[Math.floor(Math.random() * cand.length)] : null;
+}
+
+function reveal() {
+  const i = Number(me.value);
+  try { localStorage.setItem("intercambio_yo", String(i)); } catch (e) {}
+  $("go").disabled = true;
+  // La transacción evita que dos celulares saquen al mismo destinatario a la vez
+  root.transaction(cur => {
+    cur = cur || {};
+    if (cur["p" + i] !== undefined) return;          // ya tenía pareja: no cambia nada
+    const to = choose(i, cur);
+    if (to === null) return;
+    cur["p" + i] = to;
+    return cur;
+  }, (err, committed, snap) => {
+    if (err) { $("status").hidden = false; $("status").className = "msg err"; $("status").textContent = "No se pudo guardar. Revisa tu conexión e intenta otra vez."; render(); }
+  });
+}
+
+me.addEventListener("change", render);
+$("go").addEventListener("click", reveal);
+$("adminLink").addEventListener("click", () => { $("adminBox").hidden = !$("adminBox").hidden; });
+$("reset").addEventListener("click", () => {
+  if ($("pin").value !== ADMIN_PIN) { alert("PIN incorrecto"); return; }
+  if (!confirm("¿Seguro? Se borrarán todas las asignaciones.")) return;
+  root.remove().then(() => { $("pin").value = ""; $("adminBox").hidden = true; });
+});
+
+let root;
+if (firebaseConfig.databaseURL.includes("PEGA_AQUI")) {
+  $("status").className = "msg err";
+  $("status").textContent = "Falta pegar la configuración de Firebase en el código.";
+} else {
+  firebase.initializeApp(firebaseConfig);
+  root = firebase.database().ref("intercambio/asignaciones");
+  root.on("value", snap => {
+    data = snap.val() || {};
+    $("status").hidden = true; $("app").hidden = false;
+    render();
+  }, () => { $("status").className = "msg err"; $("status").textContent = "No se pudo conectar a la base de datos. Revisa las reglas y la URL."; });
+}
+</script>
+</body>
+</html>
